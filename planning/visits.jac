@@ -109,7 +109,9 @@ def recommend(context: any, now: any) -> any {
         include_kroger=True
     );
     nearby = found['stores'];
-    chosen = choose_stores(nearby);
+    store_filter = str(context.get('store_filter', '')).strip();
+    scoped = [s for s in nearby if store_filter.casefold() in str(s.get('name', '')).casefold()] if store_filter else nearby;
+    chosen = choose_stores(scoped);
     def build(store: any) -> any {
         try {
             store = store_details(store);
@@ -170,7 +172,12 @@ def recommend(context: any, now: any) -> any {
         plans = plans[:3];
     }
     notices = found['notices'] + [search_notice(len(chosen), len(nearby), compared)];
-    if not plans {
+    if store_filter {
+        notices.append(f"Store filter: {store_filter}. Matched {len(scoped)} nearby stores. Product data may be Unknown. Entered delivery quotes are excluded while this filter is active.");
+    }
+    if store_filter and not scoped {
+        notices.append(f"No nearby store matched {store_filter}. Clear the store filter, increase the radius or change the starting point; your store preference was not relaxed.");
+    } elif not plans {
         notices.append(
             'No nearby stores were returned. Try a larger radius or another confirmed address.'
         );

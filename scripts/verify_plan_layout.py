@@ -74,7 +74,11 @@ def verify_plan_layout(page, context, url):
             page.set_viewport_size({'width': width, 'height': 900})
             # Test both folded and expanded evidence, including long names and tax notes.
             check_bounds(page, width, 'options')
-            expect(page.locator('.plan-best')).to_contain_text('fare unknown')
+            page.get_by_text('Compare coverage and costs for every option', exact=True).click()
+            expect(page.locator('.comparison-card')).to_have_count(4)
+            check_bounds(page, width, 'expanded comparison')
+            page.get_by_text('Compare coverage and costs for every option', exact=True).click()
+            expect(page.locator('.plan-best')).to_contain_text('total incomplete')
             expect(page.locator('.plan-best .breakdown')).to_contain_text('Unknown')
             page.get_by_text('Full plan details', exact=True).click()
             expect(page.locator('.plan-best .visit-details')).to_be_visible()

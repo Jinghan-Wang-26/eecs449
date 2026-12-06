@@ -17,7 +17,7 @@ import from interests.discovery { discover_products, discovery_action }
 import from notify.reminders { inbox, reminder_action, suggestion_category }
 import from interests.live { live_suggestions }
 import from notify.background { set_background, background_view }
-import from budget.ledger { add_expense, correct_expense, void_expense, budget_view, plan_budget_notes }
+import from budget.ledger { add_expense, correct_expense, void_expense, complete_payment, budget_view, plan_budget_notes }
 import from notify.delivery { set_delivery, test_delivery, delivery_view }
 import from server.recipes { recipe_operation, recipe_view }
 import from integrations.mealdb { ingredient_image }
@@ -83,6 +83,8 @@ def shopping_operation(p: UserProfile, action: str, data: dict, now: str) -> dic
     } elif action == "reminder" {
         if not reminder_action(p, data.get("key", ""), data.get("action", ""), now, cfg) { raise ValueError("Reminder is no longer actionable"); }
         message = "Reminder updated.";
+    } elif action == "expense_complete" {
+        message = complete_payment(p, data, now);
     } elif action == "expense_add" {
         message = add_expense(p, data, now, "manual", cfg);
     } elif action == "expense_correct" {
@@ -146,13 +148,13 @@ def shopping_operation(p: UserProfile, action: str, data: dict, now: str) -> dic
         state = owned(p, ShoppingWorkspace);
         state.pending_intent = {}; state.pending_id = "";
         message = "Chat proposal discarded.";
-    } elif action not in ["refresh", "view", "discover", "background", "expense_add", "expense_correct", "expense_void", "notify_settings", "notify_test"] {
+    } elif action not in ["refresh", "view", "discover", "background", "expense_complete", "expense_add", "expense_correct", "expense_void", "notify_settings", "notify_test"] {
         message = workflow(p, action, data, now);
         cfg["data_mode"] = mode_of(p);
         cat = catalog_of(p);
         if cat.mode == "mock" and not [cat ->:Has:->][?:Product] { load_mock(cat, now=now); }
     }
-    if action not in ["view", "background", "expense_add", "expense_correct", "expense_void", "notify_settings", "notify_test"] and not action.startswith("recipe_") {
+    if action not in ["view", "background", "expense_complete", "expense_add", "expense_correct", "expense_void", "notify_settings", "notify_test"] and not action.startswith("recipe_") {
         if refresh_requested and cfg["data_mode"] == "live" { refresh_live(p); }
         updates = [];
         if refresh_requested and cfg["data_mode"] == "mock" {

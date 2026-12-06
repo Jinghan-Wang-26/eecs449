@@ -10,8 +10,8 @@ def missing_fields(context: dict) -> list {
     if context["data_mode"] == "live" and (context.get("address_pending") or not context["has_confirmed_address"]) { missing.append("address"); }
     if not context["needs"] { missing.append("needs"); }
     modes = context["transport"];
-    if not modes or (context["data_mode"] == "live" and not any([m in ["WALK", "BIKE", "CAR", "BUS"] for m in modes])) { missing.append("transport"); }
-    if not context.get("free_windows") { missing.append("free_windows"); }
+    if context.get("transport_pending") or not modes or (context["data_mode"] == "live" and not any([m in ["WALK", "BIKE", "CAR", "BUS"] for m in modes])) { missing.append("transport"); }
+    if context.get("time_pending") or not context.get("free_windows") { missing.append("free_windows"); }
     if context["data_mode"] == "mock" and context["budget"] <= 0 { missing.append("weekly_budget"); }
     return missing;
 }
@@ -23,13 +23,13 @@ def question(context: dict, field: str, lang: str) -> str {
             title = "Which starting address should I use? Reply with its number, or type a different address:";
             return title + "\n" + "\n".join([f"{i+1}. {c['address']}" for (i,c) in enumerate(candidates)]);
         }
-        return "Where will you start shopping? Tell me your address, city and ZIP code here.";
+        return "Where will you start shopping? You can use an address, nearby landmark or ZIP code. Confirm the suggested starting point before we plan.";
     }
     messages = {
         "needs": "What would you like to buy, and how many packages of each? Tell me here, for example two milk and one rice.",
         "transport": "How will you travel: walk, cycle, drive or bus? Scheduled bus trips currently cover TheRide in Ann Arbor/Ypsilanti.",
         "free_windows": "What day and time range are you free to shop? For example, Saturday 2–5 pm. Reply here.",
-        "weekly_budget": "What is your shopping budget in dollars?"};
+        "weekly_budget": "What is your budget for this trip in dollars?"};
     return str(messages[field]);
 }
 
@@ -37,7 +37,13 @@ def saved_message(proposal: dict, lang: str) -> str {
     parts = [];
     for (k,v) in proposal["profile"].items() {
         label = k.replace("_", " ");
-        parts.append(f"{label}: {v}");
+        if k == "transport" { parts.append("travel by " + ", ".join([str(mode).lower() for mode in v])); }
+        elif k == "free_windows" { parts.append("shopping time: " + ", ".join(v)); }
+        elif k == "weekly_budget" { parts.append(f"weekly budget: ${v:.2f}"); }
+        elif isinstance(v, list) { parts.append(label + ": " + (", ".join([str(x) for x in v]) or "cleared")); }
+        else { parts.append(f"{label}: {v}"); }
+    }
+    if "trip_budget" in proposal { parts.append(f"budget for this trip: ${proposal['trip_budget']:.2f}");
     }
     for n in proposal["needs"] {
         detail = f"{n['qty']} × {n['type']}" if 'qty' in n else n['type'];
@@ -138,6 +144,7 @@ def plan_summary(workspace: dict, lang: str) -> str {
         unverified = best.get('current_available', best.get('matched', 0)) == 0;
         lead = "Fits your time and travel limits (products not confirmed yet)" if unverified else "Recommended";
         lines.append(f"{lead}: {option_name(best)}. {trip_line(best['route'])[0].upper() + trip_line(best['route'])[1:]}. {price_line(best)}.");
+        if best.get('estimated_total') is None { lines.append("The full cost is Unknown, so we cannot confirm this option is within your budget."); }
         if best.get('delivery_quote') { lines.append("Delivery uses the checkout quote you entered; accepting does not place an order."); }
         # Stores with a fitting route but no product data at all get one shared line.
         bare = [p for p in usable if p is not best and not (p.get('current_available') or p.get('matched'))];

@@ -4,9 +4,9 @@ import from planning.visits { recommend, signature, refresh_visit }
 import from planning.retail { fresh_quote }
 import from planning.multistore { comparison_kind }
 import from planning.delivery { save_delivery_quote, delivery_issues }
-import from models.profile { UserProfile }
+import from models.profile { UserProfile, effective_constraints }
 import from models.events { ShoppingWorkspace }
-import from models.graph { owned, items_of }
+import from models.graph { owned, items_of, trip_of }
 import from sync.engine { sync_events }
 import from integrations.validation { purchase_result }
 import from budget.ledger { add_expense }
@@ -14,13 +14,14 @@ import from budget.ledger { add_expense }
 
 def visit_context(p: UserProfile, now: str) -> dict {
     state = owned(p, ShoppingWorkspace);
-    return {"origin": p.location, "radius_m": state.search_radius_m,
-        "delivery_quotes": list(getattr(state,"delivery_quotes",[])),
+    c = effective_constraints(p, trip_of(p));
+    return {"origin": p.location, "radius_m": state.search_radius_m, "store_filter": state.store_filter,
+        "delivery_quotes": [] if state.store_filter else list(getattr(state,"delivery_quotes",[])),
         "needs": [dict(n.product_spec) for n in items_of(p) if n.plannable() and (n.snoozed_until == "" or due(n.snoozed_until, now))],
-        "profile": {"transport": p.transport, "max_walk_min": p.max_walk_min, "max_transfers": p.max_transfers,
-            "free_windows": p.free_windows, "weekly_budget": p.weekly_budget,
+        "profile": {"transport": [] if state.chat_transport_pending else c["transport"], "max_walk_min": p.max_walk_min, "max_transfers": p.max_transfers,
+            "free_windows": [] if state.chat_time_pending else c["free_windows"], "weekly_budget": c["budget"],
             "carry_limit_kg": p.carry_limit_kg, "dietary": p.dietary,
-            "time_value_per_hour": p.time_value_per_hour, "transport_cost": p.transport_cost, "tax_rate": p.tax_rate, "memberships": p.memberships}};
+            "time_value_per_hour": c["time_value"], "transport_cost": p.transport_cost, "tax_rate": p.tax_rate, "memberships": p.memberships}};
 }
 
 def invalidate_visits(p: UserProfile, message: str) -> None {

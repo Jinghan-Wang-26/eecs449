@@ -2,6 +2,7 @@
 import from '@jac/runtime' { jacSetToken, jacLogout }
 import from .chat { ChatApp }
 import from .theme { AppStyles }
+import from .preview { SampleTrip }
 
 
 def:pub AccountApp -> JsxElement {
@@ -102,6 +103,7 @@ def:pub AccountApp -> JsxElement {
             <span className="account-eyebrow">YOUR SHOPPING, ORGANIZED</span>
             <h1>{"Create your account" if signup else "Welcome to CartCompass"}</h1>
             <p className="account-intro">Sign in to keep your shopping lists, addresses, plans and spending history in your own workspace.</p>
+            <SampleTrip />
             {if checking { <p role="status">Checking your session…</p>; }}
                 {if not checking and notice { <p className="inline-alert" role="alert">{notice}</p>; }}
                 {if not checking and localStorage.getItem("jac_token") {
@@ -119,7 +121,7 @@ def:pub AccountApp -> JsxElement {
                     </form>
                     <div className="account-switch"><span>{"Already have an account?" if signup else "New here?"}</span><button type="button" className="text-button" disabled={busy} onClick={lambda e: MouseEvent { signup = not signup; notice = ""; password = ""; confirmation = ""; }}>{"Sign in" if signup else "Create an account"}</button></div>
                 }}
-            <p className="account-footnote">Your account starts with a private shopping workspace. Previous shared demo data stays separate.</p>
+            <p className="account-footnote">Your lists, starting points and purchase history stay in your private account. You can use a nearby landmark instead of your home address.</p>
         </main>
     </div>;
 }

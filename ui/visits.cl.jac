@@ -5,16 +5,21 @@ import from .planview { current_kind, clock, short_address }
 
 """Search radius and the button that compares store options for the current list."""
 def:pub VisitSearch(workspace: dict, busy: bool, operate: any) -> JsxElement {
-    has radius: str = str(workspace["search_radius_m"]);
+    has radius: str = str(workspace["search_radius_m"]), store_filter: str = workspace.get("store_filter", "");
+    can with (workspace["search_radius_m"], workspace.get("store_filter", "")) entry {
+        radius = str(workspace["search_radius_m"]); store_filter = workspace.get("store_filter", "");
+    }
     return <section id="store-visit-plans" className="visit-search">
         <div className="cta-row">
             <span>{"From " + (short_address(workspace["profile"]["address"]) if workspace["profile"]["address"] else "your address") + " · within "}<select aria-label="Visit search radius" className="inline-select" value={radius} onChange={lambda e: ChangeEvent { radius = e.target.value; }}>
                 <option value="500">500 m</option><option value="1000">1 km</option><option value="5000">5 km</option><option value="10000">10 km</option><option value="20000">20 km</option>
             </select>{" · "}<button type="button" className="text-button" onClick={lambda e: MouseEvent { window.dispatchEvent(new(CustomEvent, "cartcompass-view", {"detail": "profile"})); }}>Change address</button></span>
-            <button className={"primary cta" if len(workspace["visit_plans"]) == 0 else ""} disabled={busy} onClick={lambda e: MouseEvent { operate("recommend_visits", {"radius_m": radius}); }}>{"Compare store options" if len(workspace["visit_plans"]) == 0 else "Compare again"}</button>
+            <button className={"primary cta" if len(workspace["visit_plans"]) == 0 else ""} disabled={busy} onClick={lambda e: MouseEvent { operate("recommend_visits", {"radius_m": radius, "store_filter": store_filter}); }}>{"Compare store options" if len(workspace["visit_plans"]) == 0 else "Compare again"}</button>
         </div>
+        <label>Store or chain · optional<input aria-label="Store filter" value={store_filter} maxLength={100} placeholder="Any nearby store, or e.g. Meijer" onChange={lambda e: ChangeEvent { store_filter = e.target.value; }} /></label>
+        {if workspace.get("store_filter", "") { <p>{"Showing only " + workspace["store_filter"] + ". Clear the field and compare again to include other stores."}</p> }}
         {if workspace["visit_search"].get("generated_at", None) {
-            <p className="search-note">{"Checked " + str(workspace["visit_search"]["checked_stores"]) + " of " + str(workspace["visit_search"]["nearby_count"]) + " nearby stores · scheduled buses, not live arrivals"}</p>
+            <p className="search-note">{"Checked " + str(workspace["visit_search"]["checked_stores"]) + " of " + str(workspace["visit_search"]["nearby_count"]) + " nearby stores · bounded search; product coverage varies · scheduled buses, not live arrivals"}</p>
         }}
     </section>;
 }
@@ -148,13 +153,16 @@ def:pub AcceptPanel(plan: dict, busy: bool, operate: any) -> JsxElement {
 }
 
 def:pub VisitHistory(workspace: dict) -> JsxElement {
-    if len(workspace.get("visit_history", [])) == 0 { return <span></span>; }
-    return <details>
+    archived = workspace.get("visit_history", []);
+    keys = [p["key"] for p in archived];
+    history = archived.concat([p for p in workspace.get("visit_plans", []) if p["status"] in ["COMPLETED", "CANCELLED"] and p.get("accepted_at", None) and p["key"] not in keys]);
+    if len(history) == 0 { return <p>No past trips yet. Completed trips and purchases will appear here.</p>; }
+    return <details open={True}>
         <summary>Previous visits and purchases</summary>
         {[<article key={old["key"]}>
             <h4>{old["store"]["name"] + " · " + old["status"]}</h4>
             <p>{old["created_at"]}</p>
             {[<p key={item["category"]}>{item["category"] + " · " + item["outcome"] + " · Bought: " + str(item.get("bought_qty", "not recorded")) + " · Paid: " + ("not recorded" if item.get("actual_paid", None) is None else "USD " + str(item["actual_paid"]))}</p> for item in old["items"]]}
-        </article> for old in workspace.get("visit_history", [])]}
+        </article> for old in history]}
     </details>;
 }

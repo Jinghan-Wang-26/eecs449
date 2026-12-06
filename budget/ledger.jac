@@ -10,7 +10,8 @@ import math;
 import from datetime { date, timedelta }
 import from app_settings { get_settings, stamp, instant, week_key }
 import from models.profile { UserProfile }
-import from models.events { SpendingLedger }
+import from models.events { SpendingLedger, ShoppingWorkspace }
+import from integrations.validation { number }
 import from typing { cast }
 import from models.graph { owned }
 
@@ -98,12 +99,24 @@ def correct_expense(p: UserProfile, data: dict, now: str, settings: dict = {}) -
     row = find_entry(ledger, str(data.get("id", "")));
     if row is None or row["voided"] { raise ValueError("Expense not found or already removed."); }
     merged = {k: data.get(k, row[k]) for k in FIELDS};
+    if row["source"] == "visit" and "amount" in data and "note" not in data { merged["note"] = "Corrected from your receipt."; }
     values = clean_entry(merged, now, cfg);
     if same_values(row, values) { return "No changes to save."; }
     previous = {k: row[k] for k in FIELDS} | {"changed_at": now};
     row.update(values);
     row["history"] = list(row["history"]) + [previous];
     ledger.entries = list(ledger.entries);
+    if row["source"] == "visit" {
+        for purchase in purchase_rows(p) {
+            if purchase["id"] != row["id"] { continue; }
+            purchase["item"]["actual_paid"] = values["amount"]; purchase["item"]["paid_estimated"] = False;
+            known = [it for it in purchase["plan"]["items"] if it.get("actual_paid") is not None];
+            purchase["plan"]["reported_paid_usd"] = cents(sum([it["actual_paid"] for it in known]));
+            purchase["plan"]["paid_items_count"] = len(known);
+        }
+        state = owned(p, ShoppingWorkspace);
+        state.visit_plans = list(state.visit_plans); state.visit_history = list(state.visit_history);
+    }
     return "Expense corrected.";
 }
 
@@ -127,6 +140,45 @@ def week_bounds(now: str, cfg: dict) -> dict {
     return {"start": start.isoformat(), "end": (start + timedelta(days=6)).isoformat()};
 }
 
+def purchase_rows(p: UserProfile) -> list {
+    state = owned(p, ShoppingWorkspace);
+    rows = []; seen = set();
+    for plan in list(state.visit_plans) + list(state.visit_history) {
+        if plan["key"] in seen { continue; }
+        seen.add(plan["key"]);
+        for item in plan.get("items", []) {
+            if item.get("outcome") in ["PURCHASED", "PARTIAL"] and item.get("recorded_at") {
+                rows.append({"plan": plan, "item": item, "id": f"visit:{plan['key']}:{item['category']}"});
+            }
+        }
+    }
+    return rows;
+}
+
+"""Complete an unpriced purchase in this user's current or archived trip."""
+def complete_payment(p: UserProfile, data: dict, now: str) -> str {
+    found = [r for r in purchase_rows(p) if r["id"] == data.get("id")];
+    if len(found) != 1 { raise ValueError("Purchase not found in your trip history."); }
+    row = found[0]; item = row["item"]; plan = row["plan"];
+    amount = cents(number(data.get("amount"), 0, MAX_AMOUNT, "Amount paid"));
+    if item.get("actual_paid") is not None {
+        if item["actual_paid"] == amount { return "Payment already recorded."; }
+        raise ValueError("This purchase already has an amount. Correct it in the ledger.");
+    }
+    if amount > 0 {
+        add_expense(p, {"id": row["id"], "amount": amount, "spent_at": item["recorded_at"],
+            "category": item["category"], "store": item.get("store_name") or plan["store"]["name"],
+            "note": "Receipt amount added after the trip."}, now, "visit");
+    }
+    item["actual_paid"] = amount; item["paid_estimated"] = False;
+    known = [it for it in plan["items"] if it.get("actual_paid") is not None];
+    plan["reported_paid_usd"] = cents(sum([it["actual_paid"] for it in known]));
+    plan["paid_items_count"] = len(known);
+    state = owned(p, ShoppingWorkspace);
+    state.visit_plans = list(state.visit_plans); state.visit_history = list(state.visit_history);
+    return "Payment recorded. Your budget is updated.";
+}
+
 def budget_view(p: UserProfile, now: str, settings: dict = {}) -> dict {
     cfg = get_settings(settings);
     now = stamp(now, cfg);
@@ -136,7 +188,10 @@ def budget_view(p: UserProfile, now: str, settings: dict = {}) -> dict {
     week_entries = [e for e in live if week_key(str(e["spent_at"]), cfg) == this_week];
     spent = cents(sum([float(e["amount"]) for e in week_entries]));
     budget: float = float(p.weekly_budget);
-    remaining = cents(budget - spent) if budget > 0 else None;
+    missing = [{"id": r["id"], "category": r["item"]["category"], "store": r["item"].get("store_name") or r["plan"]["store"]["name"],
+        "spent_at": r["item"]["recorded_at"]} for r in purchase_rows(p) if r["item"].get("actual_paid") is None];
+    missing_week = [r for r in missing if week_key(r["spent_at"], cfg) == this_week];
+    remaining = cents(budget - spent) if budget > 0 and not missing_week else None;
     by_category: dict[str, float] = {};
     for e in week_entries {
         name = str(e["category"] or "uncategorized");
@@ -153,7 +208,7 @@ def budget_view(p: UserProfile, now: str, settings: dict = {}) -> dict {
     }
     entries = sorted(list(ledger.entries), key=lambda e: dict: str(e["spent_at"]), reverse=True)[:50];
     return {"week": this_week, "week_start": week_bounds(now, cfg)["start"], "week_end": week_bounds(now, cfg)["end"],
-            "weekly_budget": budget, "spent": spent, "remaining": remaining,
+            "weekly_budget": budget, "spent": spent, "remaining": remaining, "missing_payments": missing, "missing_count": len(missing_week), "complete": not bool(missing_week),
             "over_budget": remaining is not None and remaining < 0,
             "by_category": by_category, "recent_weeks": recent, "entries": entries};
 }

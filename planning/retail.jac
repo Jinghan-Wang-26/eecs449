@@ -71,7 +71,7 @@ def apply_quotes(plan: dict, lookup: dict, context: dict, now: str) -> dict {
     subtotal = round(subtotal, 2);
     profile = context['profile']; route = plan['route'];
     transport = route.get('cost') if route else None;
-    if route and route['mode'] == 'CAR' and profile['transport_cost'] >= 0 { transport = profile['transport_cost']; }
+    if route and route['mode'] in ['CAR', 'BUS'] and profile['transport_cost'] >= 0 { transport = profile['transport_cost']; }
     tax_rate = profile.get('tax_rate', -1);
     tax = estimate_tax(items, [plan['store'].get('address', ''), context['origin'].get('address', '')], tax_rate);
     total = round(subtotal + tax['tax'] + transport, 2) if priced == len(items) and tax['tax'] is not None and money(transport) else None;
@@ -88,6 +88,7 @@ def apply_quotes(plan: dict, lookup: dict, context: dict, now: str) -> dict {
     if weighed < len(items) { warnings.append('Full carrying weight is unknown; known net weights exclude packaging.'); }
     if total is None { warnings.append('Full trip cost is Unknown: tax, transport or some item prices are missing.'); }
     if route and route['mode'] == 'BUS' { warnings.append(route['notice']); }
+    if route and route['mode'] in ['CAR', 'BUS'] and profile['transport_cost'] >= 0 { warnings.append('Transport cost is your saved whole-trip estimate; it is not a live fare quote.'); }
     if plan['store'].get('details_notice') { warnings.append(plan['store']['details_notice']); }
     plan.update({'kind':'CURRENT_STORE_VISIT', 'items':items, 'matched':matched, 'current_available':available,
         'current_subtotal':subtotal if priced else None, 'current_priced':priced, 'current_complete':priced == len(items) and available == len(items),

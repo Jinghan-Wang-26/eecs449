@@ -9,7 +9,8 @@ import from .address { AddressPicker }
 def:pub WorkspacePanel(workspace: dict, busy: bool, operate: any, category: str, view: str = "plans", select: any = None, auto_locate: bool = False, on_address: any = None) -> JsxElement {
     has max_walk: str = str(workspace["profile"]["max_walk_min"]),
         max_transfers: str = str(workspace["profile"].get("max_transfers", 1)),
-        budget: str = str(workspace["profile"]["budget"]),
+        budget: str = str(workspace["profile"]["budget"]) if workspace["profile"]["budget"] > 0 else "",
+        trip_budget: str = str(workspace["profile"].get("trip_budget", -1)) if workspace["profile"].get("trip_budget", -1) >= 0 else "",
         carry: str = str(workspace["profile"]["carry_limit_kg"]),
         transport: str = workspace["profile"]["transport"].join(","),
         slots: list = parse_windows(workspace["profile"]["free_windows"]),
@@ -26,7 +27,7 @@ def:pub WorkspacePanel(workspace: dict, busy: bool, operate: any, category: str,
 
     async def save_profile(e: FormEvent) -> None {
         e.preventDefault();
-        values = {"weekly_budget": budget, "carry_limit_kg": carry, "max_walk_min": max_walk,
+        values = {"weekly_budget": budget or "0", "trip_budget": trip_budget if trip_budget != "" else -1, "carry_limit_kg": carry, "max_walk_min": max_walk,
             "max_transfers": max_transfers,
             "transport": [v.strip().upper() for v in transport.split(",") if v.strip()],
             "free_windows": [(slot["raw"] if slot["raw"] else slot["day"] + " " + slot["start"] + "-" + slot["end"]) for slot in slots if slot["raw"] or (slot["day"] and slot["start"] and slot["end"])],
@@ -59,6 +60,7 @@ def:pub WorkspacePanel(workspace: dict, busy: bool, operate: any, category: str,
             <div id="trip-start" tabIndex={-1}><AddressPicker workspace={workspace} busy={busy} operate={operate} /></div>
             <section><h3>Make this trip work for you</h3><p>Save your time and travel preferences once. You can also update them in the assistant.</p>
             <form onSubmit={save_profile} className="profile-grid">
+                <label>Budget for this trip ($) · optional<input aria-label="Trip budget" type="number" min="0.01" max="10000" step="0.01" value={trip_budget} placeholder="Use weekly budget if set" onChange={lambda e: ChangeEvent { trip_budget = e.target.value; }} /></label>
                 <label>Weekly budget ($) · optional<input aria-label="Budget" type="number" min="0" value={budget} onChange={lambda e: ChangeEvent { budget = e.target.value; }} /></label>
                 <div className="wide preference-group" id="trip-transport" tabIndex={-1}><h4>How you travel</h4><div className="chip-group" role="group" aria-label="Transport">{[<button key={m["id"]} type="button" aria-pressed={m["id"] in modes} onClick={lambda e: MouseEvent { toggle_mode(m["id"]); }}>{m["label"]}</button> for m in [{"id": "WALK", "label": "Walk"}, {"id": "BUS", "label": "Bus"}, {"id": "BIKE", "label": "Bike"}, {"id": "CAR", "label": "Car"}]]}</div></div>
                 <div className="wide preference-group" id="trip-time" tabIndex={-1}><h4>When you're free</h4><p>Choose a day and a time window for your shopping trip.</p>
@@ -82,7 +84,7 @@ def:pub WorkspacePanel(workspace: dict, busy: bool, operate: any, category: str,
                 <label>Estimated round-trip transport ($)<input aria-label="Transport cost" type="number" min="0" step="0.01" value={travel} onChange={lambda e: ChangeEvent { travel = e.target.value; }} /></label>
                 <label title="Products must be labelled with every tag, e.g. vegan, gluten-free.">Dietary needs (e.g. vegan, gluten-free)<input aria-label="Dietary tags" value={dietary} onChange={lambda e: ChangeEvent { dietary = e.target.value; }} /></label>
                 </div></details>
-                <div className="wide preferences-save"><span>Preferences carry over to your next trip.</span><button type="submit" className="go" disabled={busy}>{"Saving…" if busy else "Save preferences"}</button></div>
+                <div className="wide preferences-save"><span>Trip budget resets on New trip. Other preferences stay saved.</span><button type="submit" className="go" disabled={busy}>{"Saving…" if busy else "Save preferences"}</button></div>
             </form>
             </section>
             <p className="attribution"><a href="https://www.geoapify.com/" target="_blank" rel="noreferrer">Powered by Geoapify</a> · © OpenStreetMap contributors. Historical product prices: Open Prices / Open Food Facts (ODbL). Optional current product data: Kroger.</p>
@@ -99,11 +101,10 @@ def:pub WorkspacePanel(workspace: dict, busy: bool, operate: any, category: str,
         {if len(workspace["notices"]) > 0 {
             <details className="plan-fold"><summary>About these results</summary>{[<p key={str(i)}>{note}</p> for (i, note) in enumerate(workspace["notices"])]}</details>
         }}
-        <PlanOptions plans={workspace["visit_plans"]} workspace={workspace} busy={busy} operate={operate} select={select} />
         {if workspace["profile"]["address"] { <VisitSearch workspace={workspace} busy={busy} operate={operate} /> }}
+        <PlanOptions plans={workspace["visit_plans"]} workspace={workspace} busy={busy} operate={operate} select={select} />
         {if workspace["profile"]["address"] {
             <details className="plan-fold"><summary>Have a delivery checkout quote? Add it to compare</summary><DeliveryQuotes workspace={workspace} busy={busy} operate={operate} /></details>
-            <VisitHistory workspace={workspace} />
         }}
         </div>
         }}

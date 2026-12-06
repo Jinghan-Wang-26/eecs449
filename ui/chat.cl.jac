@@ -5,12 +5,13 @@ something to show (a list item or a plan), or when the user asks for it."""
 sv import from ..server.chat { SendMessage, ChatHistory, StartShoppingPlan }
 import from .shopping { ShoppingPanel }
 import from .theme { AppStyles }
+import from .progress { RequestProgress }
 
 def:pub ChatApp(username: str = "", on_sign_out: any = None, signout_pending: bool = False, account_notice: str = "") -> JsxElement {
     has messages: list[dict] = [], draft: str = "", pending: bool = True,
         history_notice: str = "", workspace_epoch: int = 0,
         changes: list = [], pane: str = "plan", unread: int = 0, plan_updated: bool = False,
-        summary: dict = {}, manual: bool = False, boot_done: bool = False;
+        summary: dict = {}, manual: bool = False, boot_done: bool = False, assistant_hidden: bool = False;
     async def send(e: FormEvent) -> None;
     async def history(clear: bool = False) -> None;
     async def new_plan() -> None;
@@ -113,7 +114,7 @@ def:pub ChatApp(username: str = "", on_sign_out: any = None, signout_pending: bo
 
     can with [] entry {
         show_assistant = lambda e: any {
-            manual = True; pane = "assistant"; unread = 0;
+            manual = True; pane = "assistant"; unread = 0; assistant_hidden = False;
             setTimeout(lambda { document.querySelector(".chat-composer input")?.focus(); }, 80);
         };
         window.addEventListener("cartcompass-assistant", show_assistant);
@@ -158,6 +159,8 @@ def:pub ChatApp(username: str = "", on_sign_out: any = None, signout_pending: bo
             <a className="brand" href="#" onClick={lambda e: any { e.preventDefault(); act("go:list"); }} aria-label="CartCompass home"><span className="brand-icon" aria-hidden="true">↗</span>CartCompass</a>
             <div className="trip-controls"><button type="button" onClick={lambda e: MouseEvent { open_view("budget"); }}>Budget</button>
             <button type="button" onClick={lambda e: MouseEvent { open_view("profile"); }}>Preferences</button>
+            <button type="button" onClick={lambda e: MouseEvent { open_view("history"); }}>Trip history</button>
+            {if assistant_hidden { <button type="button" onClick={lambda e: MouseEvent { assistant_hidden = False; }}>Show assistant</button> }}
             <button type="button" className="new-trip" disabled={pending or summary.get("busy", False)} title="Starts a fresh list and conversation. Your address, preferences and purchase history stay saved." onClick={lambda e: MouseEvent { history_notice = ""; document.getElementById("new-trip-dialog").showModal(); }}>+ New trip</button></div>
             {if not onboarding {
                 <div className="pane-switch" role="group" aria-label="Show">
@@ -169,11 +172,12 @@ def:pub ChatApp(username: str = "", on_sign_out: any = None, signout_pending: bo
             <button type="button" disabled={signout_pending} onClick={on_sign_out}>{"Signing out…" if signout_pending else "Sign out"}</button></div>
         </header>
         {if account_notice { <p className="inline-alert" role="alert">{account_notice}</p>; }}
-        <main className={"app-columns pane-" + pane + (" onboarding" if onboarding else "") + ("" if ready else " booting")}>
+        <main className={"app-columns pane-" + pane + (" onboarding" if onboarding else "") + ("" if ready else " booting") + (" assistant-hidden" if assistant_hidden and not onboarding else "")}>
             <ShoppingPanel key={workspace_epoch} />
             <aside className="assistant-panel" aria-label="Shopping assistant">
                 {if not welcome {
                     <div className="assistant-heading"><span className={"orb busy" if pending else "orb"} aria-hidden="true"></span><div><h2>Assistant</h2><p>{"Tell me what you need. I'll build the list and plan the trip." if onboarding else "What you say here updates your plan."}</p></div>
+                        {if not onboarding { <button type="button" className="hide-assistant" onClick={lambda e: MouseEvent { assistant_hidden = True; }}>Hide assistant</button> }}
                         <button className="text-button" disabled={pending} onClick={lambda e: MouseEvent { changes = []; history(True); }} title="Clears messages only. Your list and plans stay saved.">Clear chat</button></div>
                 }}
                 {if history_notice { <p className="inline-alert" role="alert">{history_notice}</p> }}
@@ -197,7 +201,7 @@ def:pub ChatApp(username: str = "", on_sign_out: any = None, signout_pending: bo
                         {if len(next_steps) > 0 and not pending {
                             <div className="next-steps" aria-label="Suggested next steps"><span>Next step</span>{[<button key={step["id"]} type="button" className={"go" if i == 0 else ""} onClick={lambda e: MouseEvent { act(step["id"]); }}>{step["label"]}</button> for (i, step) in enumerate(next_steps)]}</div>
                         }}
-                        {if pending { <p className="thinking" role="status"><span className="orb busy" aria-hidden="true"></span>{"Working on your shopping list…" if onboarding else "Working on your shopping workspace…"}</p> }}
+                        {if pending { <RequestProgress label="Working on your shopping request" /> }}
                     </div>
                 }}
                 {if not welcome {

@@ -3,6 +3,9 @@ with Budget and Preferences opened from the top bar."""
 
 sv import from ..server.shopping { ShoppingAction }
 import from .workspace { WorkspacePanel }
+import from .visits { VisitHistory }
+import from .progress { RequestProgress }
+import from react { useRef }
 import from .budget { BudgetPanel }
 import from .tripbar { TripBar, StageNav }
 import from .setup { TripSetup }
@@ -32,13 +35,15 @@ def:pub ShoppingPanel -> JsxElement {
         toast: dict = {},
         category: str = "",
         quantity: str = "1",
-        busy: bool = False, active_action: str = "",
+        busy: bool = False, active_action: str = "", refresh_queued: str = "",
         notice: str = "Loading your shopping workspace…",
         seen_reminders: list = [],
         reminders_primed: bool = False,
         notify_permission: str = "unsupported",
         error_notice: str = "",
         email: str = "", email_on: bool = False;
+
+    request_lock = useRef(False);
 
     async def operate(action: str, data: dict, source: str = "") -> bool;
     async def save(e: FormEvent) -> None;
@@ -162,8 +167,8 @@ def:pub ShoppingPanel -> JsxElement {
             return {"target": "list", "label": "Add items to continue", "hint": "Add an item, or add a skipped item back to this trip."};
         }
         if not profile.get("address", "") { return {"target": "trip-start", "label": "Add starting point", "hint": "Choose an address to find stores near you."}; }
-        if len(profile.get("free_windows", [])) == 0 { return {"target": "trip-time", "label": "Set shopping time", "hint": "Add a free time so your route fits your day."}; }
-        if len(profile.get("transport", [])) == 0 { return {"target": "trip-transport", "label": "Choose how to travel", "hint": "Select walking, bus, bike or car."}; }
+        if profile.get("time_pending", False) or len(profile.get("free_windows", [])) == 0 { return {"target": "trip-time", "label": "Set shopping time", "hint": "Add a free time so your route fits your day."}; }
+        if profile.get("transport_pending", False) or len(profile.get("transport", [])) == 0 { return {"target": "trip-transport", "label": "Choose how to travel", "hint": "Select walking, bus, bike or car."}; }
         return {"target": "find", "label": "Find shopping options", "hint": "Compare nearby stores, routes and any delivery quotes you added."};
     }
 
@@ -196,7 +201,7 @@ def:pub ShoppingPanel -> JsxElement {
             if len(opens) > 1 { out.append({"id": "go:options", "label": "See the other options"}); }
         } elif len(opens) > 0 {
             best = recommended([facts(p) for p in opens]);
-            if best { out.append({"id": "pick:" + best["key"], "label": "Use " + best["title"]}); }
+            if best { out.append({"id": "pick:" + best["key"], "label": "Review " + best["title"]}); }
             if len(opens) > 1 { out.append({"id": "go:options", "label": "Compare all " + str(len(opens)) + " options"}); }
         } elif len(items) > 0 {
             if not ws["profile"]["address"] { out.append({"id": "locate", "label": "Use my current location"}); }
@@ -229,7 +234,7 @@ def:pub ShoppingPanel -> JsxElement {
     def publish() -> None {
         ws = snapshot.get("workspace", None);
         info = {"ready": bool(ws),
-            "empty": len(current_items()) == 0 and len(all_plans()) == 0 and not recorded.get("store", None) and not (ws and ws["pending_id"] != ""),
+            "empty": len(current_items()) == 0 and len(all_plans()) == 0 and not recorded.get("store", None) and not (ws and ws["pending_id"] != "") and not snapshot.get("recipes", {}).get("draft", None),
             "actions": next_actions(), "busy": busy};
         window.dispatchEvent(new(CustomEvent, "workspace-summary", {"detail": info}));
     }
@@ -250,7 +255,7 @@ def:pub ShoppingPanel -> JsxElement {
         profile = snapshot.get("workspace", {}).get("profile", {});
         # Address confirmation has just completed; this render still has the old address.
         if len(profile.get("free_windows", [])) == 0 { edit_preferences("trip-time"); return; }
-        if len(profile.get("transport", [])) == 0 { edit_preferences("trip-transport"); return; }
+        if profile.get("transport_pending", False) or len(profile.get("transport", [])) == 0 { edit_preferences("trip-transport"); return; }
         go("options");
         await operate("recommend_visits", {});
     }
@@ -313,6 +318,13 @@ def:pub ShoppingPanel -> JsxElement {
         return lambda { window.removeEventListener("shopping-chat-updated", listener); };
     }
 
+    can with (busy, refresh_queued) entry {
+        if not busy and refresh_queued != "" {
+            source = refresh_queued; refresh_queued = "";
+            operate("view", {}, source);
+        }
+    }
+
     def intent_rows() -> list {
         intent = snapshot["workspace"]["pending_intent"];
         data = intent.get("feedback", None) or intent;
@@ -330,8 +342,8 @@ def:pub ShoppingPanel -> JsxElement {
     def bar() -> dict {
         ws = snapshot.get("workspace", None);
         budget = snapshot.get("budget", None);
-        left = {"id": "left", "label": "Budget left this week", "value": money(budget["remaining"]) if budget and budget["weekly_budget"] > 0 and budget["remaining"] is not None else "Not set", "unit": "", "tone": "bad" if budget and budget.get("over_budget", None) else ""};
-        spent = {"id": "spent", "label": "Spent this week", "value": money(budget["spent"]) if budget else "$0.00", "unit": "", "tone": ""};
+        left = {"id": "left", "label": "Budget left this week", "value": money(budget["remaining"]) if budget and budget["weekly_budget"] > 0 and budget["remaining"] is not None else ("Unknown" if budget and budget.get("missing_count", 0) > 0 else "Not set"), "unit": "", "tone": "bad" if budget and budget.get("over_budget", None) else ""};
+        spent = {"id": "spent", "label": "Recorded this week" if budget and budget.get("missing_count", 0) > 0 else "Spent this week", "value": money(budget["spent"]) if budget else "$0.00", "unit": "", "tone": ""};
         day_names = {"MON": "Monday", "TUE": "Tuesday", "WED": "Wednesday", "THU": "Thursday", "FRI": "Friday", "SAT": "Saturday", "SUN": "Sunday"};
         out = {"title": "Your shopping trip", "sub": "", "pill": "", "tone": "", "stats": [], "prefs": [], "first": False};
         if not ws { out["sub"] = "Loading…"; return out; }
@@ -364,7 +376,7 @@ def:pub ShoppingPanel -> JsxElement {
         }
         if stage == "shop" and recorded.get("store", None) {
             Object.assign(out, {"sub": "Done · " + str(recorded["bought"]) + " bought at " + recorded["store"], "pill": "COMPLETE", "tone": "go",
-                "stats": [{"id": "paid", "label": "Paid this trip", "value": money(recorded["paid"]), "unit": "", "tone": ""}, spent, left]});
+                "stats": [{"id": "paid", "label": "Recorded for this trip", "value": money(find_plan(recorded["plan"]).get("reported_paid_usd", None)) if find_plan(recorded["plan"]) else money(recorded["paid"]), "unit": "", "tone": ""}, spent, left]});
             return out;
         }
         opens = open_plans(snapshot);
@@ -377,9 +389,9 @@ def:pub ShoppingPanel -> JsxElement {
                 over = row["weight"] is not None and row["weight"] > profile["carry_limit_kg"];
                 carry_value = "Unknown" if row["weight"] is None else ("≥ " if row["weight_missing"] > 0 else ("≈ " if row.get("weight_estimated", False) else "")) + str(Math.round(row["weight"] * 10) / 10);
                 review = plan["status"] == "NEEDS_REVIEW";
-                Object.assign(out, {"sub": (("Leave " + ends["leave"] + (" · home " + ends["home"] if ends["home"] else "")) if stage == "route" and ends["leave"] else (str(fits) + " of " + str(len(opens)) + " options fit your limits")),
-                    "pill": ("NEEDS REVIEW" if review else ("READY TO ACCEPT" if stage == "route" else str(fits) + (" OPTION FITS" if fits == 1 else " OPTIONS FIT"))), "tone": "amber" if review else "",
-                    "stats": [({"id": "total", "label": "Estimated total", "value": money(row["total"]), "unit": "", "tone": ""} if row["total"] is not None or row["items"] is None else {"id": "total", "label": "Items · fare unknown", "value": money(row["items"]), "unit": "", "tone": ""}),
+                Object.assign(out, {"sub": (("Leave " + ends["leave"] + (" · home " + ends["home"] if ends["home"] else "")) if stage == "route" and ends["leave"] else (str(fits) + " of " + str(len(opens)) + " options available to review")),
+                    "pill": ("NEEDS REVIEW" if review else ("REVIEW BEFORE ACCEPTING" if stage == "route" else str(fits) + (" OPTION TO REVIEW" if fits == 1 else " OPTIONS TO REVIEW"))), "tone": "amber" if review else "",
+                    "stats": [({"id": "total", "label": "Estimated total", "value": money(row["total"]), "unit": "", "tone": ""} if row["total"] is not None or row["items"] is None else {"id": "total", "label": "Known costs · incomplete", "value": money(row["items"]), "unit": "", "tone": ""}),
                         {"id": "carry", "label": "You carry", "value": carry_value, "unit": "" if row["weight"] is None else "/ " + kg(profile["carry_limit_kg"]), "tone": "bad" if over else ("" if row["weight"] is None or row["weight_missing"] > 0 else "ok")}, left]});
             } else {
                 Object.assign(out, {"sub": "No option fits your limits yet", "pill": "NO OPTION FITS", "tone": "amber", "stats": [{"id": "plans", "label": "Options checked", "value": str(len(opens)), "unit": "", "tone": ""}, spent, left]});
@@ -423,9 +435,10 @@ def:pub ShoppingPanel -> JsxElement {
         {if view == "" {
             <StageNav stage={stage or "list"} progress={progress()} go={go} />
         } else {
-            <div className="view-head"><h2 id="workspace-view-title">{"Budget" if view == "budget" else "Preferences"}</h2><button type="button" onClick={lambda e: MouseEvent { view = ""; }}>← Back to trip</button></div>
+            <div className="view-head"><h2 id="workspace-view-title">{"Budget" if view == "budget" else ("Trip history" if view == "history" else "Preferences")}</h2><button type="button" onClick={lambda e: MouseEvent { view = ""; }}>← Back to trip</button></div>
         }}
         <div className="workspace-content" role="tabpanel" id="stage-panel" aria-labelledby={("stage-" + (stage or "list")) if view == "" else "workspace-view-title"} tabIndex={0} key={view or stage}>
+            {if busy and active_action != "view" { <RequestProgress key={active_action} label={"Finding shopping options" if active_action == "recommend_visits" else "Updating your shopping workspace"} /> }}
             {if error_notice != "" { <div className="error-banner" role="alert"><span>{error_notice}</span><button type="button" aria-label="Dismiss error" onClick={lambda e: MouseEvent { error_notice = ""; }}>×</button></div> }}
             {if ws and ws["pending_id"] != "" {
                 <div className="pending-request">
@@ -437,11 +450,14 @@ def:pub ShoppingPanel -> JsxElement {
                 </div>
             }}
             {if view == "budget" and snapshot.get("budget", None) { <BudgetPanel budget={snapshot["budget"]} busy={busy} operate={operate} /> }}
+            {if view == "history" and ws {
+                <section><p>Your completed and archived trips stay here, including purchases with missing amounts.</p><VisitHistory workspace={ws} /><button type="button" onClick={lambda e: MouseEvent { view = "budget"; }}>Review spending and missing amounts</button></section>
+            }}
             {if view == "profile" and ws {
                 <div>
                     <WorkspacePanel key={JSON.stringify(ws["profile"])} workspace={ws} busy={busy} operate={operate} category={category} view="profile" select={select} />
-                    <section aria-label="Reminder settings">
-                        <h3>Reminders</h3>
+                    <details aria-label="Reminder settings">
+                        <summary>Reminders · optional</summary>
                         <div className="background-reminders">
                             <label><input type="checkbox" checked={snapshot.get("background", {}).get("enabled", False)} disabled={busy} onChange={lambda e: ChangeEvent { operate("background", {"enabled": e.target.checked}); }} /> Check for sales and restock reminders in the background</label>
                             <p>{background_status(snapshot.get("background", {}))}</p>
@@ -455,7 +471,7 @@ def:pub ShoppingPanel -> JsxElement {
                             <p>Background checks email new reminders even when no CartCompass page is open, at most once per reminder and never during quiet hours.</p>
                             <label>Email address<input aria-label="Reminder email" type="email" value={email} maxLength="254" onChange={lambda e: ChangeEvent { email = e.target.value; }} /></label>
                             <label className="check-row"><input type="checkbox" checked={email_on} disabled={not snapshot["delivery"]["email_available"]} onChange={lambda e: ChangeEvent { email_on = e.target.checked; }} /> Email me new reminders</label>
-                            {if not snapshot["delivery"]["email_available"] { <p>Email needs SMTP settings in the server's .env (see docs/NOTIFICATIONS.md).</p> }}
+                            {if not snapshot["delivery"]["email_available"] { <p>Email reminders are not available on this deployment. In-app reminders still work.</p> }}
                             <p>{delivery_status(snapshot["delivery"])}</p>
                             <div className="row-actions">
                                 <button type="button" disabled={busy} onClick={lambda e: MouseEvent { operate("notify_settings", {"email": email, "email_enabled": email_on}); }}>Save email settings</button>
@@ -463,13 +479,12 @@ def:pub ShoppingPanel -> JsxElement {
                             </div>
                         </div>
                         }}
-                    </section>
+                    </details>
                 </div>
             }}
             {if view == "" and (stage or "list") == "list" {
             <div>
                 <div className="list-intro"><div><span className="section-eyebrow">STEP 1 · YOUR ESSENTIALS</span><h3 id="chg-list">Your shopping list</h3><p>Add items here, or let the assistant build your list.</p></div><button type="button" className="text-button" onClick={lambda e: MouseEvent { window.dispatchEvent(new(CustomEvent, "cartcompass-assistant")); }}>Ask assistant ↗</button></div>
-                {if snapshot.get("recipes", None) { <RecipeIdeas recipes={snapshot["recipes"]} busy={busy} operate={operate} /> }}
                 <div className="quick-add" aria-label="Add a shopping item">
                     <form onSubmit={save}>
                         <label>Item <input id="quick-item" aria-label="Item" list="categories" placeholder="e.g. milk, eggs or rice" required value={category} onChange={lambda e: ChangeEvent { category = e.target.value; }} /><datalist id="categories">{[<option key={name} value={name} /> for name in ["milk", "eggs", "rice", "laundry detergent", "paper towels", "yogurt", "dish soap", "tofu", "soy sauce", "coffee"]]}</datalist></label>
@@ -498,11 +513,11 @@ def:pub ShoppingPanel -> JsxElement {
                     <span><small>NEXT STEP</small>{next_step["hint"]}</span>
                     <button className="primary cta" disabled={busy or next_step["target"] == "list"} onClick={lambda e: MouseEvent { find_options(); }}>{("Updating…" if busy else next_step["label"] + " →")}</button>
                 </div>
+                {if snapshot.get("recipes", None) { <RecipeIdeas recipes={snapshot["recipes"]} busy={busy} operate={operate} /> }}
             </div>
             }}
             {if view == "" and stage == "options" and ws {
                 <div>
-                {if busy and active_action == "recommend_visits" { <div className="search-progress" role="status"><span className="orb busy" aria-hidden="true"></span><div><b>Finding your shopping options</b><p>Checking nearby stores, product evidence and routes. You can keep chatting while this runs.</p></div></div> }}
                 <WorkspacePanel key={JSON.stringify(ws["profile"])} workspace={ws} busy={busy} operate={operate} category={category} view="plans" select={select} auto_locate={locate_now} on_address={after_address} />
                 </div>
             }}

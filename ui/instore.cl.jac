@@ -76,7 +76,7 @@ def:pub InStore(plan: dict, picked: dict, toggle: any, pick_all: any, busy: bool
 
     async def save_all() -> None {
         saving = True; problem = "";
-        saved = 0; paid = 0; bought = 0;
+        saved = 0; paid = 0; bought = 0; unpaid = 0;
         for item in pending {
             r = row_of(item);
             if r["result"] == "LATER" { continue; }
@@ -87,7 +87,7 @@ def:pub InStore(plan: dict, picked: dict, toggle: any, pick_all: any, busy: bool
                 data["bought_qty"] = str(count);
                 data["actual_paid"] = r["paid"];
                 data["paid_estimated"] = r["est"] and r["paid"] != "";
-                if r["paid"] != "" { paid += Number(r["paid"]); }
+                if r["paid"] != "" { paid += Number(r["paid"]); } else { unpaid += 1; }
                 bought += 1;
             } elif r["result"] == "SKIPPED" {
                 data["outcome"] = "SKIPPED";
@@ -103,7 +103,7 @@ def:pub InStore(plan: dict, picked: dict, toggle: any, pick_all: any, busy: bool
             saved += 1;
         }
         saving = False; recording = False;
-        finished({"store": plan["store"]["name"], "count": saved, "bought": bought, "paid": paid, "plan": plan["key"]});
+        finished({"store": plan["store"]["name"], "count": saved, "bought": bought, "paid": paid if bought > unpaid else None, "unpaid": unpaid, "plan": plan["key"]});
     }
 
     in_basket = [item for item in shelf if is_picked(item)];
@@ -124,7 +124,7 @@ def:pub InStore(plan: dict, picked: dict, toggle: any, pick_all: any, busy: bool
                         <option value="LATER">Record later</option><option value="BOUGHT">{"Received" if item.get("fulfillment", None) == "DELIVERY" else "Bought"}</option><option value="NOT_FOUND">{"Not received" if item.get("fulfillment", None) == "DELIVERY" else "Not found"}</option><option value="SKIPPED">Skipped</option>
                     </select>
                 </div> for item in pending]}
-                <div className="record-total"><span>{"Total you paid" + (" · " + str(summary["est"]) + " estimated" if summary["est"] > 0 else "")}</span><span className="num">{money(paid_total())}</span></div>
+                <div className="record-total"><span>{("Recorded subtotal" if summary["unpaid"] > 0 else "Total you paid") + (" · " + str(summary["est"]) + " estimated" if summary["est"] > 0 else "")}</span><span className="num">{money(paid_total())}</span></div>
             </div>
             <div className="info-box"><b>Check against your receipt.</b> Grey italic amounts are estimates: the listed regular price plus estimated tax, without sale or loyalty discounts. Type over any that differ. Estimates you keep are saved as estimates and can be corrected later in Budget. Fewer packages saves the item as partly bought and the rest stays on your list. Not found and "record later" items stay on your list.</div>
             {if problem { <p role="alert">{problem}</p> }}
@@ -156,9 +156,12 @@ def:pub InStore(plan: dict, picked: dict, toggle: any, pick_all: any, busy: bool
 
 def:pub TripComplete(summary: dict, budget: any, plan: any, busy: bool, operate: any, open_budget: any) -> JsxElement {
     remaining = [item for item in (plan["items"] if plan else []) if item.get("remaining_qty", 0) > 0 or item["outcome"] in ["NOT_FOUND", "SKIPPED"]];
+    unpaid = len([item for item in plan["items"] if item.get("outcome", "") in ["PURCHASED", "PARTIAL"] and item.get("actual_paid", None) is None]) if plan else summary.get("unpaid", 0);
+    paid = plan.get("reported_paid_usd", None) if plan else summary["paid"];
     return <section className="done-card" aria-label="Trip recorded">
         <h3><i aria-hidden="true">✓</i>Trip recorded</h3>
-        <span>{str(summary["bought"]) + " bought" + ((" · " + str(summary["count"] - summary["bought"]) + " not found or skipped") if summary["count"] > summary["bought"] else "") + " at " + summary["store"] + " · you reported paying "}<b>{money(summary["paid"])}</b></span>
+        <span>{str(summary["bought"]) + " bought" + ((" · " + str(summary["count"] - summary["bought"]) + " not found or skipped") if summary["count"] > summary["bought"] else "") + " at " + summary["store"] + (" · recorded subtotal " if unpaid > 0 else " · you reported paying ")}<b>{money(paid)}</b></span>
+        {if unpaid > 0 { <span className="todo">{str(unpaid) + " purchased items still need a receipt amount. Open Budget to finish recording; the missing costs are Unknown."}</span> }}
         {if budget and budget["weekly_budget"] > 0 { <span><b id="chg-left" className="hl">{money(budget["remaining"])}</b>{" left this week"}</span> }}
         {if len(remaining) > 0 { <span className="todo">{"Still needed: " + [item["category"] for item in remaining].join(", ")}</span> }}
         {if plan and plan.get("delivery_quote", None) { <span className="todo">Delivery payment not recorded yet. Add it in Budget when you are charged.</span> }}
