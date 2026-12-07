@@ -2,7 +2,7 @@
 
 def:pub BudgetPanel(budget: dict, busy: bool, operate: any) -> JsxElement {
     has amount: str = "", store: str = "", category: str = "", spent_at: str = "", note: str = "",
-        editing: str = "", edit_amount: str = "", request_id: str = crypto.randomUUID();
+        editing: str = "", edit_amount: str = "", missing_id: str = "", missing_amount: str = "", request_id: str = crypto.randomUUID();
 
     def money(value: any) -> str {
         return "$" + Number(value).toFixed(2);
@@ -22,6 +22,12 @@ def:pub BudgetPanel(budget: dict, busy: bool, operate: any) -> JsxElement {
             "category": category, "spent_at": spent_at, "note": note});
     }
 
+    async def finish_payment(e: FormEvent) -> None {
+        e.preventDefault();
+        ok = await operate("expense_complete", {"id": missing_id, "amount": missing_amount});
+        if ok { missing_id = ""; missing_amount = ""; }
+    }
+
     has_budget = budget["weekly_budget"] > 0;
     used = 0 if not has_budget else Math.min(100, Math.round(budget["spent"] / budget["weekly_budget"] * 100));
     peak = 1;
@@ -36,15 +42,27 @@ def:pub BudgetPanel(budget: dict, busy: bool, operate: any) -> JsxElement {
         <div className="budget-summary">
             <div><h3>This week</h3><p>{budget["week_start"] + " to " + budget["week_end"] + " (Monday to Sunday)"}</p></div>
             <div className="budget-figures">
-                <div><span>Spent</span><strong>{money(budget["spent"])}</strong></div>
+                <div><span>{"Recorded subtotal" if budget.get("missing_count", 0) > 0 else "Spent"}</span><strong>{money(budget["spent"])}</strong></div>
                 <div><span>Budget</span><strong>{money(budget["weekly_budget"]) if has_budget else "Not set"}</strong></div>
-                <div className={"over" if budget["over_budget"] else ""}><span>{"Over budget" if budget["over_budget"] else "Remaining"}</span><strong>{"—" if budget["remaining"] is None else money(Math.abs(budget["remaining"]))}</strong></div>
+                <div className={"over" if budget["over_budget"] else ""}><span>{"Over budget" if budget["over_budget"] else "Remaining"}</span><strong>{"Unknown" if budget["remaining"] is None else money(Math.abs(budget["remaining"]))}</strong></div>
             </div>
-            {if has_budget { <div className="budget-meter" role="progressbar" aria-label="Share of weekly budget spent" aria-valuemin="0" aria-valuemax="100" aria-valuenow={used}><span className={"over" if budget["over_budget"] else ""} style={{"width": str(used) + "%"}}></span></div> }}
+            {if has_budget and budget.get("complete", True) { <div className="budget-meter" role="progressbar" aria-label="Share of weekly budget spent" aria-valuemin="0" aria-valuemax="100" aria-valuenow={used}><span className={"over" if budget["over_budget"] else ""} style={{"width": str(used) + "%"}}></span></div> }}
             {if not has_budget { <p>Set a weekly budget under Preferences to see what is left.</p> }}
-            <p>Counts what you recorded after shopping and expenses you add here. Plan estimates are not counted.</p>
+            <p>Includes saved purchase amounts and manual expenses. Estimated amounts are labeled in the ledger; missing amounts are never treated as zero.</p>
         </div>
 
+        {if budget.get("missing_count", 0) > 0 { <p className="inline-alert" role="status">{str(budget["missing_count"]) + " purchased items have no recorded price this week. Spending is incomplete and the remaining budget is Unknown."}</p> }}
+        {if len(budget.get("missing_payments", [])) > 0 {
+            <section aria-label="Missing purchase amounts"><h3>Finish recording your purchases</h3>
+                {[<div key={row["id"]} className="ledger-row"><span>{row["category"] + " · " + row["store"] + " · " + row["spent_at"].slice(0, 10) + " · price Unknown"}</span>
+                    {if missing_id != row["id"] { <button type="button" disabled={busy} onClick={lambda e: MouseEvent { missing_id = row["id"]; missing_amount = ""; }}>Add receipt amount</button> } else {
+                        <form className="row-actions" onSubmit={finish_payment}>
+                            <label>Total paid for this item ($)<input aria-label="Missing purchase amount" type="number" min="0" max="10000" step="0.01" required value={missing_amount} onChange={lambda e: ChangeEvent { missing_amount = e.target.value; }} /></label><button type="submit" disabled={busy}>Save receipt amount</button>
+                        </form>
+                    }}
+                </div> for row in budget.get("missing_payments", [])]}
+            </section>
+        }}
         {if len(categories) > 0 {
             <div className="budget-breakdown"><h3>By category</h3>
                 {[<div key={pair[0]} className="budget-row"><span>{pair[0]}</span><span>{money(pair[1])}</span></div> for pair in categories]}

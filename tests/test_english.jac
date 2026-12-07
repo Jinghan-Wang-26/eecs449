@@ -3,7 +3,7 @@ import from unittest.mock { patch }
 import from ai.intents { parse_request, validate_intent }
 import from ai.language { contains_cjk, ENGLISH_POLICY }
 import from models.profile { UserProfile }
-import from models.graph { Owns }
+import from models.graph { Owns, trip_of }
 import from models.interest { InterestPool }
 import from server.chat { send_message, saved_history }
 
@@ -35,7 +35,7 @@ test "English clarification and saved changes persist without rewriting user mes
     with patch("ai.intents.complete_json", return_value={"intent":"update", "question":"\u8bf7\u63d0\u4f9b\u5730\u5740", "profile":{"weekly_budget":75}}) {
         answer = send_message(p, "\u9884\u7b97 75");
     }
-    assert p.weekly_budget == 75 and "75" in answer;
+    assert p.weekly_budget == 0 and trip_of(p).budget == 75 and "75" in answer;
     assert not contains_cjk(answer);
     history = saved_history(p);
     assert history[-1]["content"] == answer;

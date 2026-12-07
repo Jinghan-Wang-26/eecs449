@@ -82,7 +82,7 @@ def compose(items: list, delivery: any, stores: list, route: any, context: dict,
         if route is None { blockers.append('No verified continuous trip through every store and back home.'); }
         else {
             blockers.extend(route.get('violations',[])); transport = route.get('cost');
-            if route['mode']=='CAR' and profile['transport_cost']>=0 { transport = profile['transport_cost']; warnings.append('Driving cost is your saved whole-trip estimate; check it for this itinerary.'); }
+            if route['mode'] in ['CAR', 'BUS'] and profile['transport_cost']>=0 { transport = profile['transport_cost']; warnings.append('Transport cost is your saved whole-trip estimate; check it for this itinerary.'); }
             if instant(route['valid_until']) <= instant(now) or instant(route['departure_at']) <= instant(now) { blockers.append('The route expired or the departure passed. Generate fresh recommendations.'); }
             if delivery is not None and not (instant(route['return_at'])<=instant(delivery['window_start']) or instant(route['departure_at'])>=instant(delivery['window_end'])) { blockers.append('The store trip overlaps the delivery window. You must be available at your address.'); }
             warnings.append(route.get('notice','Current route estimate; refresh before leaving.'));

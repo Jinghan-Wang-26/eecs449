@@ -10,12 +10,12 @@ import from app_settings { get_settings, stamp, due }
 import from integrations.providers { geocode, nearby, products, route, credential_status, credentials, reverse_geocode }
 import from integrations.openprices { nearby_with_history, price_records }
 import from integrations.validation { profile_patch, need_spec, number }
-import from models.profile { UserProfile }
+import from models.profile { UserProfile, TripConstraints, effective_constraints }
 import from models.catalog { Product, Store, Offer, Availability }
 import from models.interest { InterestKind, InterestStatus }
 import from models.plan { PlanStatus }
 import from models.events { ShoppingWorkspace }
-import from models.graph { Has, Wants, UsesOffer, product_of, store_of, owned, catalog_of, items_of, add_need, plans_of, plan_items_of, upsert_store, upsert_product, upsert_offer, find_in, want, offer_of, plan_changes }
+import from models.graph { trip_of, Has, Wants, UsesOffer, product_of, store_of, owned, catalog_of, items_of, add_need, plans_of, plan_items_of, upsert_store, upsert_product, upsert_offer, find_in, want, offer_of, plan_changes }
 import from planning.lifecycle { plan_shopping, accept }
 import from sync.engine { sync_events }
 
@@ -91,6 +91,14 @@ def start_new_plan(p: UserProfile, request_id: str, now: str) -> str {
             if item.status == InterestStatus.ACTIVE { item.status = InterestStatus.PAUSED; }
         }
     }
+    trip = trip_of(p);
+    if trip is not None {
+        trip.budget = -1; trip.transport = []; trip.free_windows = [];
+        trip.time_value_per_hour = -1; trip.deadline = ""; trip.notes = "";
+    }
+    state.chat_transport_pending = False; state.chat_time_pending = False;
+    state.store_filter = "";
+    state.recipe_draft = {};
     state.chat_planning = True; state.chat_address_pending = False;
     state.pending_intent = {}; state.pending_id = ""; state.address_candidates = [];
     state.product_results = []; state.historical_prices = {}; state.notices = [];
@@ -225,6 +233,12 @@ def workflow(p: UserProfile, action: str, data: dict, now: str) -> str {
     state = owned(p, ShoppingWorkspace);
     if action == "new_plan" {
         return start_new_plan(p, data.get("request_id"), now);
+    } elif action == "select_store" {
+        name = data.get("name", "");
+        if not isinstance(name, str) or len(name) > 100 { raise ValueError("Use a short store name."); }
+        name = name.strip();
+        if state.store_filter != name { invalidate_plans(p, "The requested store changed."); state.store_filter = name; }
+        return "Comparisons restricted to " + name + ". Prices and stock may be Unknown." if name else "Comparing all supported nearby stores.";
     } elif action == "set_mode" {
         mode = data.get("mode");
         if mode not in ["mock", "live"] { raise ValueError("Choose mock or live mode."); }
@@ -236,7 +250,15 @@ def workflow(p: UserProfile, action: str, data: dict, now: str) -> str {
         }
         return "Data mode: " + mode;
     } elif action == "update_profile" {
-        patch = profile_patch(data);
+        patch = profile_patch({k: v for (k, v) in data.items() if k != "trip_budget"});
+        trip_budget = number(data["trip_budget"], -1, 10000, "Trip budget") if "trip_budget" in data else None;
+        if trip_budget is not None and trip_budget != -1 and trip_budget < 0.01 { raise ValueError("Enter a positive budget for this trip, or clear the field."); }
+        if trip_budget is not None {
+            trip = owned(p, TripConstraints);
+            if trip.budget != trip_budget { invalidate_plans(p, "The budget for this trip changed."); trip.budget = trip_budget; }
+        }
+        if "transport" in patch { state.chat_transport_pending = False; }
+        if patch.get("free_windows") { state.chat_time_pending = False; }
         if any([getattr(p, k) != patch[k] for k in patch]) {
             invalidate_plans(p, "Shopping constraints changed.");
             for k in patch { setattr(p, k, patch[k]); }
@@ -297,6 +319,10 @@ def workflow(p: UserProfile, action: str, data: dict, now: str) -> str {
     } elif action in ["save_delivery_quote", "remove_delivery_quote"] {
         return delivery_operation(p, action, data, now);
     } elif action == "recommend_visits" {
+        if "store_filter" in data {
+            number(data.get("radius_m", state.search_radius_m), 500, 20000, "Search radius");
+            workflow(p, "select_store", {"name": data["store_filter"]}, now);
+        }
         radius = int(number(data.get("radius_m", state.search_radius_m), 500, 20000, "radius"));
         if radius != state.search_radius_m { invalidate_visits(p, "Search radius changed."); }
         state.search_radius_m = radius;
@@ -358,14 +384,14 @@ def workspace_view(p: UserProfile, now: str = "") -> dict {
         }
     }
     products_view = [row | price_details(row.get("price"), label=row.get("size_label", "")) for row in state.product_results];
-    return {"llm_backend": credentials().get("LLM_BACKEND", "api"), "catalog_prices": catalog_prices, "profile": {"address": p.home_address, "transport": p.transport, "budget": p.weekly_budget,
+    return {"llm_backend": credentials().get("LLM_BACKEND", "api"), "catalog_prices": catalog_prices, "profile": {"address": p.home_address, "transport": p.transport, "budget": p.weekly_budget, "trip_budget": trip_of(p).budget if trip_of(p) is not None else -1, "transport_pending": state.chat_transport_pending, "time_pending": state.chat_time_pending,
             "max_walk_min": p.max_walk_min, "max_transfers": p.max_transfers, "carry_limit_kg": p.carry_limit_kg, "free_windows": p.free_windows, "tax_rate": p.tax_rate,
             "transport_cost": p.transport_cost, "dietary": p.dietary, "memberships": p.memberships},
         "address_candidates": state.address_candidates, "stores": state.nearby_stores,
         "products": products_view, "plans": plans[-10:], "notices": state.notices,
         "shopping_needs": [dict(n.product_spec) for n in items_of(p) if n.plannable()],
         "delivery_quotes": list(getattr(state,"delivery_quotes",[])) if mode_of(p)=="live" else [],
-        "visit_plans": visit_view(p, stamp(now)), "visit_search": state.visit_search, "search_radius_m": state.search_radius_m,
+        "visit_plans": visit_view(p, stamp(now)), "visit_search": state.visit_search, "search_radius_m": state.search_radius_m, "store_filter": state.store_filter,
         "visit_history": list(getattr(state, "visit_history", [])) if mode_of(p) == "live" else [],
         "historical_prices": state.historical_prices,
         "pending_intent": state.pending_intent, "pending_id": state.pending_id,

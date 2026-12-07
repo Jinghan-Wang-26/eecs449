@@ -76,9 +76,10 @@ node ShoppingWorkspace {
     has visit_history: list = [], new_plan_request_ids: list = [];
     has chat_messages: list = [];
     has chat_planning: bool = False, chat_address_pending: bool = False,
+        chat_transport_pending: bool = False, chat_time_pending: bool = False,
         chat_question: str = "", chat_language: str = "en";
     has historical_prices: dict = {};
-    has visit_plans: list = [], visit_search: dict = {}, search_radius_m: int = 5000;
+    has visit_plans: list = [], visit_search: dict = {}, search_radius_m: int = 5000, store_filter: str = "";
     has interest_checked_at: str = "";
     # Dish ideas, the open recipe, which list items came from which dish, and the last add (for undo).
     has recipe_feed: dict = {}, recipe_draft: dict = {}, recipe_links: dict = {}, last_recipe_add: dict = {};

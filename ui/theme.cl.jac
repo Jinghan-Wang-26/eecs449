@@ -1,6 +1,20 @@
 """Shared visual system for the Jac client. System fonts only; no external assets."""
 def:pub AppStyles -> JsxElement {
     return <style>{"""
+.sample-trip { border-block:1px solid var(--line); padding:18px 0; margin:16px 0; }
+.sample-trip h2 { margin-top:18px; }
+.sample-trip fieldset { border:1px solid var(--line); border-radius:12px; padding:12px; }
+.sample-trip fieldset label { display:flex; align-items:center; margin:8px 0; }
+.comparison-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:12px; margin:14px 0; }
+.comparison-card { min-width:0; padding:16px; border:1px solid var(--line); border-radius:12px; background:var(--paper); overflow-wrap:anywhere; }
+.comparison-card dl { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:7px 12px; font-size:12px; }
+.comparison-card dt { color:var(--muted); }
+.comparison-card dd { margin:0; }
+.recovery-actions { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0; }
+.recovery-actions p { flex-basis:100%; }
+@media(min-width:861px) { .app-columns.assistant-hidden { grid-template-columns:minmax(0,1fr); } .app-columns.assistant-hidden .assistant-panel { display:none; } }
+@media(max-width:860px) { .hide-assistant { display:none; } }
+
 :root { color-scheme: light; --ink:#17251d; --muted:#627068; --green:#1d5a3f; --green-2:#2f7a55; --green-deep:#123d2b; --line:#e1e7df; --paper:#ffffff; --bg:#f4f5f0; --tint:#e1efe5; --tint-2:#f2f7f3;
   --glow:#7af0b4; --amber:#94580a; --amber-bg:#fff3dc; --red:#b0402a; --bus:#2a6fcf; --walk:#b3bdb5; --wait:#dde2db; --shop:#2f8a5a; --order:#e0a440; --hl:#fff0a3;
   --font:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',sans-serif; --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace; }
@@ -122,10 +136,6 @@ small { color:var(--muted); font-size:12px; }
 .trip-prefs span { color:#cfe6d8; border:1px solid rgba(255,255,255,.16); border-radius:999px; padding:2px 10px; }
 .trip-prefs button { border:0; background:transparent; color:#fff; font-size:12px; font-weight:700; text-decoration:underline; text-underline-offset:3px; padding:2px 4px; }
 .trip-prefs button:hover:not(:disabled) { background:transparent; color:var(--glow); }
-.kinetic { font-size:28px; font-weight:800; letter-spacing:-.8px; line-height:1.1; margin:6px 0 4px; color:#fff; }
-.kinetic span { display:inline-block; animation:word-up .8s cubic-bezier(.2,.9,.2,1) both; }
-.kinetic em { font-style:normal; color:var(--glow); }
-@keyframes word-up { from { transform:translateY(60%) rotate(4deg); opacity:0; filter:blur(4px); } }
 .odo { display:inline-flex; }
 .odo-col { display:inline-block; height:1.15em; overflow:hidden; vertical-align:bottom; }
 .odo-col > span { display:flex; flex-direction:column; transition:transform .55s cubic-bezier(.2,.9,.2,1); }

@@ -25,14 +25,14 @@ def hero_extra(hero: dict) -> str {
 }
 
 def:pub RecipeIdeas(recipes: dict, busy: bool, operate: any) -> JsxElement {
-    has query: str = "", tried: str = "", hidden: bool = False;
+    has query: str = "", tried: str = "", hidden: bool = True;
 
     can with [] entry {
-        try { hidden = window.localStorage.getItem("cartcompass-hide-ideas") == "1"; } except Exception { hidden = False; }
+        try { hidden = window.localStorage.getItem("cartcompass-hide-ideas") != "0"; } except Exception { hidden = True; }
     }
     # Fetch ideas once per list version; a failed lookup is not retried until the list changes.
-    can with (recipes["stale"], recipes["signature"], busy) entry {
-        if recipes["stale"] and not busy and tried != recipes["signature"] {
+    can with (recipes["stale"], recipes["signature"], busy, hidden) entry {
+        if not hidden and recipes["stale"] and not busy and tried != recipes["signature"] {
             tried = recipes["signature"];
             operate("recipe_feed", {});
         }
@@ -138,12 +138,12 @@ def:pub RecipeSheet(recipes: dict, busy: bool, operate: any) -> JsxElement {
         return <li key={item["key"]} className={"ing-row on" if on else "ing-row"}><label><input type="checkbox" checked={on} disabled={busy} onChange={lambda e: ChangeEvent { toggle(item["key"]); }} />{body}</label></li>;
     }
 
-    if not draft { return <dialog id="recipe-sheet" className="recipe-sheet"></dialog>; }
+    if not draft { return createPortal(<dialog id="recipe-sheet" className="recipe-sheet"></dialog>, document.body); }
     groups = draft["groups"];
     keys = [r["key"] for r in groups["to_buy"].concat(groups["at_home"]) if chosen.get(r["key"], False)];
     room = recipes["limit"] - recipes["list_size"];
     too_many = len(keys) > room;
-    return <dialog id="recipe-sheet" className="recipe-sheet" aria-labelledby="recipe-title" onClose={lambda e: any { close(); }}>
+    return createPortal(<dialog id="recipe-sheet" className="recipe-sheet" aria-labelledby="recipe-title" onClose={lambda e: any { close(); }}>
         <div className="sheet-pic">
             <img src={draft["image"] or DISH_FALLBACK} alt={draft["name"]} referrerPolicy="no-referrer" onError={lambda e: any { fallback(e, DISH_FALLBACK); }} />
             <button type="button" className="sheet-close" aria-label="Close recipe" onClick={lambda e: MouseEvent { close(); }}>✕</button>
@@ -180,7 +180,7 @@ def:pub RecipeSheet(recipes: dict, busy: bool, operate: any) -> JsxElement {
             <button type="button" className="go sheet-add" disabled={busy or len(keys) == 0 or too_many} onClick={lambda e: MouseEvent { operate("recipe_add", {"items": keys}); }}>{"Add " + str(len(keys)) + (" item" if len(keys) == 1 else " items") + " to my list"}</button>
             <p className="recipe-credit">Recipe and photos: <a href="https://www.themealdb.com/" target="_blank" rel="noreferrer">TheMealDB</a></p>
         </div>
-    </dialog>;
+    </dialog>, document.body);
 }
 
 def:pub RecipeToast(recipes: dict, busy: bool, operate: any) -> JsxElement {

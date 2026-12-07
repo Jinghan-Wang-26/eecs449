@@ -75,6 +75,16 @@ def main():
                 assert not install_errors, install_errors
                 print('PASS manifest, icons, root worker scope and Chromium installability', flush=True)
 
+                page.get_by_role('button', name='Try a sample trip · no account needed').click()
+                page.get_by_role('button', name='Compare sample options').click()
+                expect(page.get_by_label('Sample shopping trip')).to_contain_text('$7.00 sample total')
+                page.get_by_label('Rice · 1 package').uncheck()
+                page.get_by_role('button', name='Compare sample options').click()
+                expect(page.get_by_label('Sample shopping trip')).to_contain_text('$3.00 sample total')
+                assert page.evaluate('localStorage.getItem("jac_token")') is None
+                page.get_by_role('button', name='Close sample').click()
+                print('PASS interactive public sample without account or shopping APIs', flush=True)
+
                 # Exercise manual help independently of whether headless Chrome offers a prompt.
                 page.evaluate("window.__ccPrompt = new Event('beforeinstallprompt', {cancelable: true}); window.__ccPrompt.prompt = async () => {}; window.__ccPrompt.userChoice = Promise.resolve({outcome: 'dismissed'}); window.dispatchEvent(window.__ccPrompt)")
                 page.get_by_role('button', name='Install app', exact=True).click()
@@ -121,7 +131,7 @@ def main():
                 expect(page.locator('.shopping-panel')).to_be_visible()
                 expect(page.get_by_label('Item', exact=True)).to_be_focused()
                 expect(page.get_by_role('button', name='Add starting point →')).to_be_enabled()
-                expect(page.get_by_label('Trip details', exact=True)).to_contain_text('2 details to add')
+                expect(page.get_by_label('Trip details', exact=True)).to_contain_text('3 details to add')
                 page.get_by_role('button', name='Add starting point →').click()
                 expect(page.get_by_label('Type a start address')).to_be_visible()
                 expect(page.locator('#trip-start')).to_be_focused()
@@ -130,7 +140,9 @@ def main():
                 page.get_by_role('button', name='Edit shopping time', exact=True).click()
                 expect(page.locator('#trip-time')).to_be_focused()
                 page.get_by_role('button', name='+ Add a time', exact=True).click()
+                page.get_by_role('button', name='Walk', exact=True).click()
                 page.get_by_label('Budget', exact=True).fill('65')
+                page.get_by_label('Trip budget', exact=True).fill('30')
                 page.get_by_role('button', name='Save preferences', exact=True).click()
                 expect(page.locator('.shopping-items .item-name')).to_have_text('milk')
                 expect(page.get_by_label('Trip details', exact=True)).to_contain_text('1 detail to add')
@@ -267,6 +279,8 @@ def main():
                 expect(page.get_by_role('button', name='Install app', exact=True)).not_to_be_visible()
                 from verify_plan_layout import verify_plan_layout
                 verify_plan_layout(page, context, url)
+                from verify_feedback_ui import verify_feedback_ui
+                verify_feedback_ui(page, context, url)
                 assert not errors, errors
                 print('PASS installed-state UI and no browser JavaScript errors', flush=True)
                 context.close()

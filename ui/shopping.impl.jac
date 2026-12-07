@@ -2,7 +2,11 @@
 flows (recording several purchases) can stop at the first failure."""
 
 impl ShoppingPanel.operate(action: str, data: dict, source: str = "") -> bool {
-    if busy { return False; }
+    if request_lock.current {
+        if action == "view" { refresh_queued = source or "refresh"; }
+        return False;
+    }
+    request_lock.current = True;
     busy = True; active_action = action;
     ok = False;
     try {
@@ -33,6 +37,7 @@ impl ShoppingPanel.operate(action: str, data: dict, source: str = "") -> bool {
         notice = failure;
         error_notice = failure;
     }
+    request_lock.current = False;
     busy = False; active_action = "";
     return ok;
 }

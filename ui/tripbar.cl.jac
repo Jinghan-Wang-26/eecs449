@@ -26,12 +26,11 @@ def:pub Odometer(value: str) -> JsxElement {
 
 """stats: [{"id", "label", "value", "unit", "tone"}]; prefs: [{"id", "text"}]."""
 def:pub TripBar(title: str, sub: str, pill: str, tone: str, stats: list, prefs: list, edit: any, first_use: bool = False, compact: bool = False) -> JsxElement {
-    words = ["Tell", "me", "what", "you", "need.", "I'll", "plan", "the", "trip."];
     return <section className={"trip-bar compact" if compact else "trip-bar"} aria-label="Trip summary">
         <div className="trip-top">
             <div>
                 {if first_use {
-                    <h2 className="kinetic" aria-label="Tell me what you need. I'll plan the trip.">{[(<span key={str(i)} aria-hidden="true" style={{"animationDelay": str(i * 90) + "ms"}}>{(<em>{w}</em>) if i >= 5 else w}{" "}</span>) for (i, w) in enumerate(words)]}</h2>
+                    <h2>Tell me what you need. I'll plan the trip.</h2>
                 } else {
                     <h2>{title}</h2>
                 }}

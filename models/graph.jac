@@ -46,7 +46,7 @@ def profile_of(r: any) -> UserProfile {
     if found {
         return found[0];
     }
-    p = UserProfile();
+    p = UserProfile(transport=[]);
     r ++> p;
     p +>:Owns:+> InterestPool();
     return p;

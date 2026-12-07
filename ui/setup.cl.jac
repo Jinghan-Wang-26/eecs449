@@ -4,8 +4,8 @@ import from .planview { short_address, window_label }
 def:pub TripSetup(profile: dict, busy: bool, edit: any) -> JsxElement {
     rows = [
         {"id": "trip-start", "label": "Starting point", "value": short_address(profile["address"]) if profile["address"] else "Add an address", "ready": bool(profile["address"]), "mark": "↗"},
-        {"id": "trip-time", "label": "Shopping time", "value": [window_label(w) for w in profile["free_windows"]].join(", ") or "Choose a free time", "ready": len(profile["free_windows"]) > 0, "mark": "◷"},
-        {"id": "trip-transport", "label": "Getting there", "value": [m.slice(0, 1) + m.slice(1).lower() for m in profile["transport"]].join(" + ") or "Choose how to travel", "ready": len(profile["transport"]) > 0, "mark": "⇄"}
+        {"id": "trip-time", "label": "Shopping time", "value": "Confirm your time range" if profile.get("time_pending", False) else ([window_label(w) for w in profile["free_windows"]].join(", ") or "Choose a free time"), "ready": len(profile["free_windows"]) > 0 and not profile.get("time_pending", False), "mark": "◷"},
+        {"id": "trip-transport", "label": "Getting there", "value": "Choose how to travel" if profile.get("transport_pending", False) else ([m.slice(0, 1) + m.slice(1).lower() for m in profile["transport"]].join(" + ") or "Choose how to travel"), "ready": len(profile["transport"]) > 0 and not profile.get("transport_pending", False), "mark": "⇄"}
     ];
     count = len([r for r in rows if r["ready"]]);
     return <section className="trip-setup" aria-label="Trip details">
